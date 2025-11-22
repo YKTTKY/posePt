@@ -1,0 +1,13 @@
+{
+  "name": "pose-pt",
+  "version": "1.0",
+  "dependencies": [
+    "onnx",
+    {
+      "name": "opencv",
+      "features": [
+        "dnn"
+      ]
+    }
+  ]
+}

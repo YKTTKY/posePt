@@ -9,7 +9,7 @@ destination = parent_directory/"yolo_model_weights"
 settings.update({"weights_dir": str(destination)})
 
 
-model = YOLO(f"{destination}/yolo11n-pose.pt")
+model = YOLO(f"{destination}/yolo11s-pose.pt")
 # Export to ONNX
 success = model.export(format="onnx",   # Target format
                        imgsz=640,       # Input image size (default: 640; adjust if needed)

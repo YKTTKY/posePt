@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10)  
   
-project(run_video_inference) 
+project(run_track) 
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,8 +17,10 @@ set_target_properties(onnxruntime PROPERTIES
 
 find_package(OpenCV REQUIRED)
 set(SOURCES
-    src/video_inference.cpp
+    src/track_pose.cpp
     src/pose/pose_estimator.cpp
+    src/pose/pose_tracker.cpp
+    src/kalman/kalman_filter.cpp
 )
 
 add_executable(${PROJECT_NAME} ${SOURCES})  
@@ -27,6 +29,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 "${ONNXRUNTIME_ROOT}/include/onnxruntime/core/session"
 "${CMAKE_CURRENT_SOURCE_DIR}/src"   # so #include "pose/pose_estimator.h" works
 "${CMAKE_CURRENT_SOURCE_DIR}/include" 
+"${CMAKE_CURRENT_SOURCE_DIR}/include/kalman" # support kalman headers
+"${CMAKE_CURRENT_SOURCE_DIR}/include/pose"
 )  
 target_link_libraries(${PROJECT_NAME} PRIVATE 
     onnxruntime 

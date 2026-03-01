@@ -1,0 +1,10 @@
+#! /bin/zsh
+if [ "$#" -lt 2 ]; then
+echo "Error: two arguments are required." >&2
+echo "Usage: $0 <video file 1> <video file 2>" >&2
+exit 1
+fi
+echo "video file 1: $1"
+echo "video file 2: $2"
+
+mpv $1 --external-file=$2 --lavfi-complex='[vid1] scale=iw/2:ih [left]; [vid2] scale=iw/2:ih [right]; [left][right] hstack [vo]' --loop-file=inf

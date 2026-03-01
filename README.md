@@ -3,7 +3,9 @@
 Lightweight C++ project for running video / pose inference using ONNX/ONNX Runtime and OpenCV, built with CMake + Ninja and vcpkg.
 
 ## TODO:
-- [ ] Implement Posetracker for noise removal
+- [x] Implement Posetracker for noise removal (noise can't remove much)
+   - [ ] create and label own dataset on CVAT
+   - [ ] train on own data for model strengthening.
 - [ ] Counting and Repetition tracking
 - [ ] Quantitative Analysis System
 
@@ -21,6 +23,7 @@ Lightweight C++ project for running video / pose inference using ONNX/ONNX Runti
 - Ninja
 - vcpkg (recommended) — see [vcpkg.json](vcpkg.json)
 - python 3.12.
+- onnx runtime (vcpkg doesn't have onnxruntime)
 
 ## Quick build (recommended)
 1. Create a venv to install python dependencies to pull yolo pose estimation model and convert it to onnx format.

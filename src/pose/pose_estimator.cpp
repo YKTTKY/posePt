@@ -1,36 +1,61 @@
 #include <thread>
 #include <onnxruntime_cxx_api.h>
+#include <onnxruntime/core/providers/coreml/coreml_provider_factory.h>
 #include <opencv2/opencv.hpp>
-#include <utils.hpp>
+#include "utils.hpp"
 #include "pose/pose_estimator.h"
 
-
-PoseEstimator::PoseEstimator(const std::string &modelPath, const std::string &labelPath, bool useGPU ) {
+PoseEstimator::PoseEstimator(const std::string &modelPath, const std::string &labelPath, bool useGPU)
+{
     env = Ort::Env(ORT_LOGGING_LEVEL_WARNING, "PoseEstimator");
     sessionOptions = Ort::SessionOptions();
 
     // Set number of intra-op threads for parallelism
     sessionOptions.SetIntraOpNumThreads(std::min(6, static_cast<int>(std::thread::hardware_concurrency())));
     sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+    // CUDA | CPU
+    // // Retrieve available execution providers (e.g., CPU, CUDA)
+    // std::vector<std::string> availableProviders = Ort::GetAvailableProviders();
+    // auto cudaAvailable = std::find(availableProviders.begin(), availableProviders.end(), "CUDAExecutionProvider");
+    // OrtCUDAProviderOptions cudaOption;
 
-    // Retrieve available execution providers (e.g., CPU, CUDA)
-    std::vector<std::string> availableProviders = Ort::GetAvailableProviders();
-    auto cudaAvailable = std::find(availableProviders.begin(), availableProviders.end(), "CUDAExecutionProvider");
-    OrtCUDAProviderOptions cudaOption;
+    // // Configure session options based on whether GPU is to be used and available
+    // if (useGPU && cudaAvailable != availableProviders.end()) {
+    //     std::cout << "Inference device: GPU" << std::endl;
+    //     sessionOptions.AppendExecutionProvider_CUDA(cudaOption); // Append CUDA execution provider
+    // } else {
+    //     if (useGPU) {
+    //         std::cout << "GPU is not supported by your ONNXRuntime build. Fallback to CPU." << std::endl;
+    //     }
+    //     std::cout << "Inference device: CPU" << std::endl;
+    // }
+    // Apple Silicon CoreML:
+    std::vector<std::string> available_providers = Ort::GetAvailableProviders();
+    for (const auto &p : available_providers)
+    {
+        std::cout << "Available EP:" << p << "\n";
+    }
+    bool use_coreml = useGPU;
+    bool coreml_available = std::find(available_providers.begin(), available_providers.end(), "CoreMLExecutionProvider") != available_providers.end();
 
-    // Configure session options based on whether GPU is to be used and available
-    if (useGPU && cudaAvailable != availableProviders.end()) {
-        std::cout << "Inference device: GPU" << std::endl;
-        sessionOptions.AppendExecutionProvider_CUDA(cudaOption); // Append CUDA execution provider
-    } else {
-        if (useGPU) {
-            std::cout << "GPU is not supported by your ONNXRuntime build. Fallback to CPU." << std::endl;
-        }
-        std::cout << "Inference device: CPU" << std::endl;
+    if (use_coreml && coreml_available)
+    {
+        std::cout << "Using CoreML Execution Provider (ANE/GPU/CPU fallback) \n";
+        std::unordered_map<std::string, std::string> coreml_options;
+        // Useful common options (see full list below)
+        coreml_options["MLComputeUnits"] = "ALL";              // CPU+GPU+ANE (default), or "CPU_AND_GPU", "CPU_ONLY", "ANE_ONLY"
+        coreml_options["EnableOnSubgraphs"] = "1";             // Try to put as much as possible on CoreML (default 1)
+        // coreml_options["RequireStaticShapes"] = "1";           // Enforce static shapes (faster, but model must support it)
+        coreml_options["ModelFormat"] = "MLProgram";           // "MLModel" (legacy) or "MLProgram" (newer, better perf on macOS 13+)
+        // coreml_options["CacheDir"] = "/tmp/onnx_coreml_cache"; // optional: cache converted .mlpackage / .mlmodel files
+        sessionOptions.AppendExecutionProvider("CoreML", coreml_options);
+    } else if (use_coreml) {
+        std::cout<<"CoreML not available in this ONNX Runtime Build -> fallback to CPU\n";
+        std::cout<<"Using CPU\n";
     }
 
     session = Ort::Session(env, modelPath.c_str(), sessionOptions);
-    
+
     Ort::AllocatorWithDefaultOptions allocator;
 
     // Retrieve input tensor shape information
@@ -49,9 +74,12 @@ PoseEstimator::PoseEstimator(const std::string &modelPath, const std::string &la
     outputNames.push_back(outputNodeNameAllocatedStrings.back().get());
 
     // Set the expected input image shape based on the model's input tensor
-    if (inputTensorShapeVec.size() >= 4) {
+    if (inputTensorShapeVec.size() >= 4)
+    {
         inputImageShape = cv::Size(static_cast<int>(inputTensorShapeVec[3]), static_cast<int>(inputTensorShapeVec[2]));
-    } else {
+    }
+    else
+    {
         throw std::runtime_error("Invalid input tensor shape.");
     }
 
@@ -59,18 +87,17 @@ PoseEstimator::PoseEstimator(const std::string &modelPath, const std::string &la
     numInputNodes = session.GetInputCount();
     numOutputNodes = session.GetOutputCount();
 
-
     std::cout << "Model loaded successfully with " << numInputNodes << " input nodes and " << numOutputNodes << " output nodes." << std::endl;
-
-    
 }
 
-void PoseEstimator::drawBoundingBox(cv::Mat &image, const std::vector<Detection> &detections) const {
+void PoseEstimator::drawBoundingBox(cv::Mat &image, const std::vector<Detection> &detections) const
+{
     utils::drawPoseEstimation(image, detections);
 }
 
 // Preprocess function implementation
-cv::Mat PoseEstimator::preprocess(const cv::Mat &image, float *&blob, std::vector<int64_t> &inputTensorShape) {
+cv::Mat PoseEstimator::preprocess(const cv::Mat &image, float *&blob, std::vector<int64_t> &inputTensorShape)
+{
     // DEBUG_PRINT("Starting preprocessing");
 
     cv::Mat resizedImage;
@@ -89,7 +116,8 @@ cv::Mat PoseEstimator::preprocess(const cv::Mat &image, float *&blob, std::vecto
 
     // Split the image into separate channels and store in the blob
     std::vector<cv::Mat> chw(resizedImage.channels());
-    for (int i = 0; i < resizedImage.channels(); ++i) {
+    for (int i = 0; i < resizedImage.channels(); ++i)
+    {
         chw[i] = cv::Mat(resizedImage.rows, resizedImage.cols, CV_32FC1, blob + i * resizedImage.cols * resizedImage.rows);
     }
     cv::split(resizedImage, chw); // Split channels into the blob
@@ -104,12 +132,12 @@ std::vector<Detection> PoseEstimator::postprocess(
     const cv::Size &resizedImageShape,
     const std::vector<Ort::Value> &outputTensors,
     float confThreshold,
-    float iouThreshold
-) {
+    float iouThreshold)
+{
     // ScopedTimer timer("postprocessing");
     std::vector<Detection> detections;
-    
-    const float* rawOutput = outputTensors[0].GetTensorData<float>();
+
+    const float *rawOutput = outputTensors[0].GetTensorData<float>();
     const std::vector<int64_t> outputShape = outputTensors[0].GetTensorTypeAndShapeInfo().GetShape();
 
     // Validate output dimensions
@@ -118,49 +146,53 @@ std::vector<Detection> PoseEstimator::postprocess(
     const int numKeypoints = 17;
     const int featuresPerKeypoint = 3;
 
-    if (numFeatures != 4 + 1 + numKeypoints * featuresPerKeypoint) {
+    if (numFeatures != 4 + 1 + numKeypoints * featuresPerKeypoint)
+    {
         std::cerr << "Invalid output shape for pose estimation model" << std::endl;
         return detections;
     }
 
     // Calculate letterbox padding parameters
     const float scale = std::min(static_cast<float>(resizedImageShape.width) / originalImageSize.width,
-                static_cast<float>(resizedImageShape.height) / originalImageSize.height);
+                                 static_cast<float>(resizedImageShape.height) / originalImageSize.height);
     const cv::Size scaledSize(originalImageSize.width * scale, originalImageSize.height * scale);
     const cv::Point2f padding((resizedImageShape.width - scaledSize.width) / 2.0f,
-                            (resizedImageShape.height - scaledSize.height) / 2.0f);
+                              (resizedImageShape.height - scaledSize.height) / 2.0f);
 
     // Process each detection
     std::vector<BoundingBox> boxes;
     std::vector<float> confidences;
     std::vector<std::vector<KeyPoint>> allKeypoints;
 
-    for (size_t d = 0; d < numDetections; ++d) {
+    for (size_t d = 0; d < numDetections; ++d)
+    {
         const float objConfidence = rawOutput[4 * numDetections + d];
-        if (objConfidence < confThreshold) continue;
+        if (objConfidence < confThreshold)
+            continue;
 
         // Decode bounding box
         const float cx = rawOutput[0 * numDetections + d];
         const float cy = rawOutput[1 * numDetections + d];
         const float w = rawOutput[2 * numDetections + d];
         const float h = rawOutput[3 * numDetections + d];
-        
-          // Convert to original image coordinates
-          BoundingBox box;
-          box.x = static_cast<int>((cx - padding.x - w / 2) / scale);
-          box.y = static_cast<int>((cy - padding.y - h / 2) / scale);
-          box.width = static_cast<int>(w / scale);
-          box.height = static_cast<int>(h / scale);
-  
-          // Clip to image boundaries
-          box.x = utils::clamp(box.x, 0, originalImageSize.width - box.width);
-          box.y = utils::clamp(box.y, 0, originalImageSize.height - box.height);
-          box.width = utils::clamp(box.width, 0, originalImageSize.width - box.x);
-          box.height = utils::clamp(box.height, 0, originalImageSize.height - box.y);
+
+        // Convert to original image coordinates
+        BoundingBox box;
+        box.x = static_cast<int>((cx - padding.x - w / 2) / scale);
+        box.y = static_cast<int>((cy - padding.y - h / 2) / scale);
+        box.width = static_cast<int>(w / scale);
+        box.height = static_cast<int>(h / scale);
+
+        // Clip to image boundaries
+        box.x = utils::clamp(box.x, 0, originalImageSize.width - box.width);
+        box.y = utils::clamp(box.y, 0, originalImageSize.height - box.height);
+        box.width = utils::clamp(box.width, 0, originalImageSize.width - box.x);
+        box.height = utils::clamp(box.height, 0, originalImageSize.height - box.y);
 
         // Extract keypoints
         std::vector<KeyPoint> keypoints;
-        for (int k = 0; k < numKeypoints; ++k) {
+        for (int k = 0; k < numKeypoints; ++k)
+        {
             const int offset = 5 + k * featuresPerKeypoint;
             KeyPoint kpt;
             kpt.x = (rawOutput[offset * numDetections + d] - padding.x) / scale;
@@ -185,7 +217,8 @@ std::vector<Detection> PoseEstimator::postprocess(
     utils::NMSBoxes(boxes, confidences, confThreshold, iouThreshold, indices);
 
     // Create final detections
-    for (int idx : indices) {
+    for (int idx : indices)
+    {
         Detection det;
         // After (convert cv::Rect to BoundingBox)
         det.box.x = boxes[idx].x;
@@ -201,10 +234,11 @@ std::vector<Detection> PoseEstimator::postprocess(
     return detections;
 }
 
-std::vector<Detection> PoseEstimator::detect(const cv::Mat& image, float confThreshold, float iouThreshold) {
+std::vector<Detection> PoseEstimator::detect(const cv::Mat &image, float confThreshold, float iouThreshold)
+{
     // ScopedTimer timer("Overall detection");
 
-    float* blobPtr = nullptr; // Pointer to hold preprocessed image data
+    float *blobPtr = nullptr; // Pointer to hold preprocessed image data
     // Define the shape of the input tensor (batch size, channels, height, width)
     std::vector<int64_t> inputTensorShape = {1, 3, inputImageShape.height, inputImageShape.width};
 
@@ -228,8 +262,7 @@ std::vector<Detection> PoseEstimator::detect(const cv::Mat& image, float confThr
         inputTensorValues.data(),
         inputTensorSize,
         inputTensorShape.data(),
-        inputTensorShape.size()
-    );
+        inputTensorShape.size());
 
     // Run the inference session with the input tensor and retrieve output tensors
     std::vector<Ort::Value> outputTensors = session.Run(
@@ -238,8 +271,7 @@ std::vector<Detection> PoseEstimator::detect(const cv::Mat& image, float confThr
         &inputTensor,
         numInputNodes,
         outputNames.data(),
-        numOutputNodes
-    );
+        numOutputNodes);
 
     // Determine the resized image shape based on input tensor shape
     cv::Size resizedImageShape(static_cast<int>(inputTensorShape[3]), static_cast<int>(inputTensorShape[2]));

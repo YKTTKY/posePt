@@ -9,6 +9,13 @@ struct KeyPoint {
     float confidence;
     KeyPoint(float x_ = 0, float y_ = 0, float conf_ = 0) 
         : x(x_), y(y_), confidence(conf_) {}
+        
+    KeyPoint operator+(const KeyPoint& other) const {
+        return KeyPoint(x + other.x, y + other.y, 0.7f);
+    }
+    KeyPoint operator-(const KeyPoint& other) const {
+        return KeyPoint(x - other.x, y - other.y, 0.7f);
+    }
 };
 
 struct BoundingBox {

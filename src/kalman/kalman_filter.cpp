@@ -2,6 +2,7 @@
 #include <data_types.hpp>
 #include <opencv2/opencv.hpp>
 #include <algorithm>
+#include <iomanip>
 
 KalmanFilter::KalmanFilter() : isInitialized(false)
 {
@@ -89,18 +90,20 @@ KeyPoint KalmanFilter::update(const KeyPoint &measurement_kp)
         float raw_x = measurement_kp.x, raw_y = measurement_kp.y;
         float filt_x = estimated.at<float>(0), filt_y = estimated.at<float>(1);
         float diff = cv::norm(cv::Point2f(raw_x, raw_y) - cv::Point2f(filt_x, filt_y));
-    /*
-            What to look for:
-            Diff: 0 px → Filter output equals input → Bug #1 is active (R override)
-            Diff: < 0.1 px with motion → Extreme smoothing → Bug #3 (Q too small)
-            Diff: 1-3 px with motion → ✅ Healthy smoothing
-     */
-        std::cout << "[KF] Frame " << frame_count
-                  << " | Raw: (" << raw_x << "," << raw_y << ")"
-                  << " | Filtered: (" << filt_x << "," << filt_y << ")"
-                  << " | Diff: " << diff << " px"
-                  << " | Q: " << kf.processNoiseCov.at<float>(0, 0)
-                  << " | R: " << kf.measurementNoiseCov.at<float>(0, 0)
+        /*
+                What to look for:
+                Diff: 0 px → Filter output equals input → Bug #1 is active (R override)
+                Diff: < 0.1 px with motion → Extreme smoothing → Bug #3 (Q too small)
+                Diff: 1-3 px with motion → ✅ Healthy smoothing
+         */
+        std::cout << "[KF] Frame " << std::setw(4) << std::right << frame_count
+                  << " | Raw: (" << std::setw(9) << std::fixed << std::setprecision(4) << raw_x
+                  << "," << std::setw(9) << std::fixed << std::setprecision(4) << raw_y << ")"
+                  << " | Filtered: (" << std::setw(9) << std::fixed << std::setprecision(4) << filt_x
+                  << "," << std::setw(9) << std::fixed << std::setprecision(4) << filt_y << ")"
+                  << " | Diff: " << std::setw(8) << std::fixed << std::setprecision(4) << diff << " px"
+                  << " | Q: " << std::setw(8) << std::fixed << std::setprecision(4) << kf.processNoiseCov.at<float>(0, 0)
+                  << " | R: " << std::setw(8) << std::fixed << std::setprecision(4) << kf.measurementNoiseCov.at<float>(0, 0)
                   << "\n";
     }
     frame_count++;

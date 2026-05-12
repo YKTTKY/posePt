@@ -77,6 +77,29 @@ std::pair<std::vector<Detection>, std::vector<Detection>> PoseTracker::track(con
             trackedDetections.push_back(trackedSkeleton.detection);
         }
     }
+
+    // Filter to single main person if enabled
+    if (track_single_person && !trackedDetections.empty()) {
+        Detection* best = &trackedDetections[0];
+        float best_area = best->box.width * best->box.height;
+        float best_conf = best->conf;
+
+        for (size_t i = 1; i < trackedDetections.size(); ++i) {
+            float area = trackedDetections[i].box.width * trackedDetections[i].box.height;
+            if (area > best_area) {
+                best = &trackedDetections[i];
+                best_area = area;
+                best_conf = trackedDetections[i].conf;
+            } else if (std::abs(area - best_area) < 0.5f && trackedDetections[i].conf > best_conf) {
+                best = &trackedDetections[i];
+                best_area = area;
+                best_conf = trackedDetections[i].conf;
+            }
+        }
+        std::vector<Detection> single = {*best};
+        return std::make_pair(single, rawDetections);
+    }
+
     return std::make_pair(trackedDetections, rawDetections);
     // return trackedDetections;
 }
@@ -203,13 +226,32 @@ void PoseTracker::updateTracks(const std::vector<Detection> &newDetections,
 }
 
 void PoseTracker::drawTrackedPoses(cv::Mat &image, const std::vector<Detection> &detections, const std::vector<Detection> &rawDetections) const {
-    //[debug]
-    for (const auto& rawDetection : rawDetections){
-        for (const auto& kp : rawDetection.keypoints) {
-            if (kp.confidence > 0.3f) { // Confidence threshold
-                cv::circle(image, cv::Point(kp.x, kp.y), 4, cv::Scalar(0, 0, 255), -1);
+    if (track_single_person && !detections.empty()) {
+        const auto& detection = detections[0];
+        for (const auto& kp : detection.keypoints) {
+            if (kp.confidence > 0.3f) {
+                cv::circle(image, cv::Point(kp.x, kp.y), 4, cv::Scalar(0, 255, 0), -1);
             }
         }
+        static const std::vector<std::pair<int, int>> skeleton_connections = {
+            {0, 1}, {0, 2}, {1, 3}, {2, 4},
+            {5, 6}, {5, 7}, {7, 9}, {6, 8}, {8, 10},
+            {11, 12}, {5, 11}, {6, 12},
+            {11, 13}, {13, 15}, {12, 14}, {14, 16}
+        };
+        for (const auto& conn : skeleton_connections) {
+            if (conn.first < detection.keypoints.size() &&
+                conn.second < detection.keypoints.size()) {
+                const auto& kp1 = detection.keypoints[conn.first];
+                const auto& kp2 = detection.keypoints[conn.second];
+                if (kp1.confidence > 0.3f && kp2.confidence > 0.3f) {
+                    cv::line(image, cv::Point(kp1.x, kp1.y),
+                             cv::Point(kp2.x, kp2.y),
+                             cv::Scalar(0, 255, 0), 2);
+                }
+            }
+        }
+        return;
     }
     for (const auto& detection : detections) {
         // Draw keypoints

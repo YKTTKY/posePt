@@ -20,6 +20,8 @@ int main(int argc, char *argv[])
     std::string label_path;
     bool use_gpu = false;
     bool enable_graph = false;
+    bool multi_person = false;
+    std::string output_path;
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
@@ -43,6 +45,14 @@ int main(int argc, char *argv[])
         {
             enable_graph = true;
         }
+        else if (arg == "--output" && i + 1 < argc)
+        {
+            output_path = argv[++i];
+        }
+        else if (arg == "--multi-person")
+        {
+            multi_person = true;
+        }
         else
         {
             std::cerr << "UNKNOWN ARGUMENT:" << arg << std::endl;
@@ -51,6 +61,12 @@ int main(int argc, char *argv[])
     }
     // tracker :
     PoseTracker poseTracker(model_path, "", 17, use_gpu);
+    if (multi_person) {
+        poseTracker.setTrackSinglePerson(false);
+        std::cout << "Multi-person tracking enabled.\n";
+    } else {
+        std::cout << "Single-person tracking enabled (default).\n";
+    }
 
     cv::VideoCapture cap(video_file);
     if (!cap.isOpened())
@@ -68,12 +84,55 @@ int main(int argc, char *argv[])
 
     if (enable_graph)
     {
-        float graphRatio = 2.0f; // Graph takes 25% of video width
+        float graphRatio = 2.00f; // Graph takes 40% of video width
         angleGraphPtr = std::make_unique<AngleGraph>(frameWidth, frameHeight, graphRatio, 300);
         outputWidth = frameWidth + angleGraphPtr->getWidth();
         std::cout << "✓ AngleGraph enabled. Output resolution: "
                   << outputWidth << "x" << frameHeight << "\n";
     }
+    // OUTPUT FILE LOGIC
+    namespace fs = std::filesystem;
+    std::string final_output_path = output_path;
+    if (final_output_path.empty()) {
+        // Derive from video_file: use stem + _graph_<YYYYMMDD_HHMMSS>.mp4, put in vol/ if input is relative
+        std::string base_dir = "vol";
+        try {
+            fs::path input_path(video_file);
+            base_dir = input_path.has_parent_path() ? input_path.parent_path().string() : "vol";
+            auto now = std::chrono::system_clock::now();
+            std::time_t now_c = std::chrono::system_clock::to_time_t(now);
+            std::tm* parts = std::localtime(&now_c);
+            char timebuf[20];
+            std::strftime(timebuf, sizeof(timebuf), "%Y%m%d_%H%M%S", parts);
+            std::string stem = input_path.stem().string();
+            final_output_path = base_dir + "/" + stem + "_graph_" + timebuf + ".mp4";
+        } catch (...) { 
+            final_output_path = "vol/track_output_graph_autogen.mp4"; 
+        }
+    } else {
+        fs::path out_path(final_output_path);
+        if (fs::exists(final_output_path)) {
+            // Append a timestamp if the file exists to avoid overwrite
+            auto now = std::chrono::system_clock::now();
+            std::time_t now_c = std::chrono::system_clock::to_time_t(now);
+            std::tm* parts = std::localtime(&now_c);
+            char timebuf[20];
+            std::strftime(timebuf, sizeof(timebuf), "%H%M%S", parts);
+            final_output_path = out_path.parent_path().string() + "/" + out_path.stem().string() + "_" + timebuf + out_path.extension().string();
+            std::cerr << "Warning: Output file exists, writing to: " << final_output_path << "\n";
+        }
+    }
+    // Ensure directory exists
+    try {
+        fs::path dir = fs::path(final_output_path).parent_path();
+        if (!dir.empty() && !fs::exists(dir)) {
+            fs::create_directories(dir);
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "Could not create output directory: " << e.what() << std::endl;
+        return EXIT_FAILURE;
+    }
+    std::cout << "Output video will be saved as: " << final_output_path << "\n";
     // Video WRITER WITH DYNAMIC SIZE
     std::vector<std::pair<int, std::string>> codecs_to_try = {
         {cv::VideoWriter::fourcc('m', 'p', '4', 'v'), "mp4v (MPEG-4)"},
@@ -86,7 +145,7 @@ int main(int argc, char *argv[])
     for (const auto &[codec, name] : codecs_to_try)
     {
         std::cout << "Trying codec: " << name << " (" << codec << ")\n";
-        out.open("vol/track_output_squat_graph.mp4", codec, fps, cv::Size(outputWidth, frameHeight), true);
+        out.open(final_output_path, codec, fps, cv::Size(outputWidth, frameHeight), true);
 
         if (out.isOpened())
         {

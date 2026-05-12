@@ -28,13 +28,18 @@ public:
                                 float maxDisplacement = 50.0f);
     
     void drawTrackedPoses(cv::Mat &image, const std::vector<Detection> &detections, const std::vector<Detection> &rawDetections) const;
+
+    void setTrackSinglePerson(bool enable) { track_single_person = enable; }
+    bool getTrackSinglePerson() const { return track_single_person; }
+
     void reset();
 
 private:
     PoseEstimator poseEstimator;
     std::unordered_map<int, TrackedSkeleton> trackedSkeletons;
     int nextTrackId;
-    int numKeypoints; // Number of keypoints per skeleton
+    int numKeypoints;
+    bool track_single_person = true;
     
     std::vector<std::pair<int, int>> associateDetections(
         const std::vector<Detection> &newDetections,
